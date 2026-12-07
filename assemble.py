@@ -52,11 +52,15 @@ def manifest_line(path: Path) -> str:
     return "file '" + name.replace("'", "'\\''") + "'"
 
 
-def transcode_clip(source: Path, target: Path, profile: str, audio: bool, index: int, count: int):
+def transcode_clip(source: Path, target: Path, profile: str, audio: bool,
+                   width: int, height: int, frame_rate: str, index: int, count: int):
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-n",
                "-i", str(source), "-map", "0:v:0"]
     if audio:
         command += ["-map", "0:a:0"]
+    # Every intermediate must have the same frame geometry and cadence for concat.
+    command += ["-vf", (f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+                          f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,fps={frame_rate}")]
     if profile == "prores":
         command += ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le",
                     "-c:a", "pcm_s16le"]
@@ -66,6 +70,8 @@ def transcode_clip(source: Path, target: Path, profile: str, audio: bool, index:
     else:
         command += ["-c:v", "libx264", "-preset", "medium", "-crf", "18",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k"]
+    if audio:
+        command += ["-ar", "48000", "-ac", "2"]
     command += [str(target)]
     run(command, f"Transcoding clip {index}/{count}: {source.name}")
 
@@ -98,6 +104,13 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
         audio_layout = [any(s.get("codec_type") == "audio" for s in d["streams"]) for d in metadata]
         if len(set(audio_layout)) != 1:
             raise ValueError("All clips must either have audio or all have no audio")
+        first_video = next(s for s in metadata[0]["streams"] if s["codec_type"] == "video")
+        width, height = first_video.get("width"), first_video.get("height")
+        frame_rate = first_video.get("r_frame_rate")
+        if not width or not height or not frame_rate or frame_rate in {"0/0", "0"}:
+            raise ValueError("Cannot determine output video dimensions or frame rate")
+        if width % 2 or height % 2:
+            raise ValueError("First clip must have even dimensions for the selected profile")
     with tempfile.TemporaryDirectory(prefix=".assemble-", dir=output.parent) as directory:
         temp = Path(directory)
         sources = clips
@@ -105,7 +118,8 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
             sources = []
             for index, clip in enumerate(clips, start=1):
                 intermediate = temp / f"clip-{index:04}.mov"
-                transcode_clip(clip, intermediate, profile, audio_layout[0], index, len(clips))
+                transcode_clip(clip, intermediate, profile, audio_layout[0],
+                               width, height, frame_rate, index, len(clips))
                 sources.append(intermediate)
         manifest = temp / "clips.ffconcat"
         manifest.write_text("ffconcat version 1.0\n" +

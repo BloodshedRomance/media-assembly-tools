@@ -43,6 +43,27 @@ class AssemblyTests(unittest.TestCase):
         output = self.root / "transcoded.mp4"
         assemble(clips, output, "h264")
         self.assertEqual(probe(output)["streams"][0]["codec_name"], "h264")
+        self.assertEqual(probe(output)["streams"][0]["width"], 64)
+        self.assertEqual(probe(output)["streams"][0]["height"], 64)
+        subprocess.run(["ffmpeg", "-v", "error", "-i", str(output),
+                        "-f", "null", "-"], check=True, capture_output=True)
+
+    def test_invalid_inputs_and_collision(self):
+        first = self.clip("first.mp4")
+        second = self.clip("second.mp4", color="blue")
+        with self.assertRaisesRegex(ValueError, "at least two"):
+            assemble([first], self.root / "one.mov")
+        with self.assertRaisesRegex(ValueError, "does not exist"):
+            assemble([first, self.root / "missing.mp4"], self.root / "missing.mov")
+        with self.assertRaisesRegex(ValueError, "must be distinct"):
+            assemble([first, first], self.root / "duplicate.mov")
+        with self.assertRaisesRegex(ValueError, "requires MOV"):
+            assemble([first, second], self.root / "invalid.mp4", "prores")
+        output = self.root / "existing.mov"
+        output.write_bytes(b"keep this file")
+        with self.assertRaises(FileExistsError):
+            assemble([first, second], output)
+        self.assertEqual(output.read_bytes(), b"keep this file")
 
     def test_prores_mov(self):
         clips = [self.clip("a.mp4"), self.clip("b.mp4", color="blue")]
