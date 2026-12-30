@@ -6,8 +6,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
+
+__version__ = "0.3.0"
 
 MEDIA_EXTENSIONS = {".mp4", ".mov", ".mkv", ".mxf"}
 MOV_ONLY = {"pcm", "prores", "dnxhr"}
@@ -15,6 +18,24 @@ AS_IS = {"copy", "pcm"}  # profiles that keep the original video
 COMMON_RATES = (24, 25, 30, 48, 50, 60, 72, 80, 90, 120, 144)
 # Keeps FFmpeg from flashing a console window when the GUI runs on Windows.
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def prepare_packaged_app() -> None:
+    """Undo what the packaged app does to its environment before starting FFmpeg."""
+    if not getattr(sys, "frozen", False):
+        return
+    if sys.platform.startswith("linux"):  # else FFmpeg loads this app's libraries
+        original = os.environ.pop("LD_LIBRARY_PATH_ORIG", None)
+        os.environ.pop("LD_LIBRARY_PATH", None)
+        if original:
+            os.environ["LD_LIBRARY_PATH"] = original
+    # Apps opened from Finder or Explorer often don't get the terminal's PATH.
+    extra = [str(Path(sys.executable).parent)]
+    if sys.platform == "darwin":
+        extra += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+    elif os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        extra.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WinGet", "Links"))
+    os.environ["PATH"] = os.pathsep.join([os.environ.get("PATH", "")] + extra)
 
 
 class Cancelled(Exception):
@@ -141,7 +162,8 @@ def probe_file(path: Path, need_video: bool = True) -> dict:
          "-show_entries",
          "stream=codec_type,codec_name,width,height,pix_fmt,time_base,r_frame_rate,avg_frame_rate,start_time,sample_rate,channels,extradata_hash:format=duration",
          "-show_data_hash", "sha256", "-of", "json", str(path)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+        capture_output=True, stdin=subprocess.DEVNULL, text=True, encoding="utf-8",
+        errors="replace", creationflags=NO_WINDOW)
     if result.returncode:
         raise ValueError(f"ffprobe failed for {path}: {result.stderr.strip()}")
     data = json.loads(result.stdout)
@@ -192,7 +214,7 @@ def run(command: list[str], label: str, job: Job, seconds: float = 0,
     # Errors go to a file so a full pipe can never stall FFmpeg.
     with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as errors:
         with subprocess.Popen(command[:1] + ["-progress", "pipe:1", "-nostats"] + command[1:],
-                              stdout=subprocess.PIPE, stderr=errors, text=True,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors, text=True,
                               creationflags=NO_WINDOW) as process:
             job._process = process
             if job.cancelled:
@@ -386,13 +408,18 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy", job: Job | 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"Media Assembly Tools {__version__}")
     parser.add_argument("output", type=Path)
     parser.add_argument("clips", type=Path, nargs="*", help="clips or Steam recording folders, in order")
     parser.add_argument("--input-dir", type=Path, help="use every recording or clip in a folder")
     parser.add_argument("--profile", choices=("copy", "pcm", "h264", "prores", "dnxhr"), default="copy")
     args = parser.parse_args()
+    prepare_packaged_app()
     if bool(args.clips) == bool(args.input_dir):
         parser.error("Use either explicit clips or --input-dir")
+    missing = [tool for tool in ("ffmpeg", "ffprobe") if not shutil.which(tool)]
+    if missing:
+        parser.exit(1, f"error: {' and '.join(missing)} not found. Install FFmpeg first.\n")
     clips = []
     for clip in args.clips:
         clips += (find_recordings(clip) or [clip]) if clip.is_dir() else [clip]

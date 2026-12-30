@@ -7,7 +7,7 @@ from pathlib import Path
 
 try:
     from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal
-    from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
+    from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
     from PySide6.QtWidgets import (
         QAbstractItemView, QApplication, QButtonGroup, QFileDialog, QGroupBox, QHBoxLayout,
         QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -17,7 +17,7 @@ except ImportError:
 
 from assemble import (
     MEDIA_EXTENSIONS, MOV_ONLY, Cancelled, Job, assemble, display_name, duration, is_recording,
-    media_in, natural_key, probe, signature, steady_rate)
+    media_in, natural_key, prepare_packaged_app, probe, signature, steady_rate)
 
 APP = "Media Assembly Tools"
 PROFILES = (
@@ -535,8 +535,12 @@ def main() -> int:
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
             or os.environ.get("QT_QPA_PLATFORM")):
         sys.exit("No display found. Use assemble.py on a machine without a desktop.")
+    prepare_packaged_app()
     app = QApplication(sys.argv)
     app.setApplicationName(APP)
+    icon = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "packaging" / "icon.png"
+    if icon.is_file():
+        app.setWindowIcon(QIcon(str(icon)))
     window = MainWindow()
     window.show()
     window.add_paths([Path(a) for a in app.arguments()[1:]])

@@ -1,10 +1,10 @@
 import shutil
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from assemble import assemble, display_name, find_recordings, media_in, probe, steady_rate
+from steam_fixture import make_recording, sound_starts
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "FFmpeg required")
@@ -16,18 +16,15 @@ class SteamTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
 
-    def recording(self, name="clip_10_20260101_000000", late=0.7, seconds=5):
-        session = self.root / name / "video" / "fg_10_20260101_000000"
-        session.mkdir(parents=True)
-        subprocess.run(
-            ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"testsrc=s=64x64:r=60:d={seconds}",
-             "-itsoffset", str(late), "-f", "lavfi", "-i",
-             f"sine=sample_rate=48000:duration={seconds - late}", "-map", "0:v", "-map", "1:a",
-             "-c:v", "mpeg4", "-g", "60", "-c:a", "aac", "-ac", "2", "-f", "dash", "-seg_duration", "1",
-             "-use_template", "1", "-use_timeline", "0", "session.mpd"],
-            cwd=session, check=True, capture_output=True)
-        self.assertTrue((session / "chunk-stream1-00001.m4s").is_file())
+    def recording(self, name="clip_10_20260101_000000"):
+        make_recording(self.root / name)
         return self.root / name
+
+    def assert_sound_starts(self, path, expected):
+        found = sound_starts(path)
+        self.assertEqual(len(found), len(expected), found)
+        for time, wanted in zip(found, expected):
+            self.assertAlmostEqual(time, wanted, delta=0.06)
 
     @staticmethod
     def starts(path):
@@ -43,6 +40,7 @@ class SteamTests(unittest.TestCase):
             self.assertEqual(data["streams"][1]["codec_name"], codec)
             video, audio = self.starts(self.root / name)
             self.assertAlmostEqual(audio - video, 0.7, delta=0.05)
+            self.assert_sound_starts(self.root / name, [0.7])
             self.assertAlmostEqual(float(data["format"]["duration"]), 5, delta=0.2)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()), ["a.mov", "a.mp4", clip.name])
 
@@ -56,6 +54,7 @@ class SteamTests(unittest.TestCase):
             assemble(found, output, profile)
             data = probe(output)
             self.assertAlmostEqual(float(data["format"]["duration"]), 10, delta=0.4)
+            self.assert_sound_starts(output, [0.7, 5.7])
             self.assertAlmostEqual(eval_rate(data["streams"][0]["avg_frame_rate"]), 60, delta=1)
         # Converting fills the late start with silence, so both tracks begin together.
         self.assertAlmostEqual(*self.starts(self.root / "h264.mp4"), delta=0.06)
