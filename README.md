@@ -1,64 +1,98 @@
+![Media Assembly Tools: Steam Frame recordings, back in one piece](docs/banner.png)
+
 # Media Assembly Tools
 
-A reconstructed Python and FFmpeg command-line tool for joining ordered video chunks into one MOV or MP4. The original script from the recording workflow was not recovered; this is a generic reconstruction. It was motivated by recordings split across multiple files that need to be assembled in their intended sequence before editing or delivery.
+Turn Steam Frame game recordings into one normal video file you can edit or share.
 
-## How it works
+Steam saves a recording as hundreds of three-second `.m4s` chunks, with picture and sound in separate files. Drop the recording's folder on the window and get one MP4 or MOV, in sync, with the original picture untouched. It also joins ordinary video clips that a camera or recorder split up.
 
-`assemble.py` selects clips in explicit command-line order or natural filename order, inspects them with `ffprobe`, and writes an FFmpeg concat manifest. The default `copy` profile checks stream properties and joins without re-encoding. The `h264`, `prores`, and `dnxhr` profiles first encode each clip to a common size and frame rate based on the first clip, then join the intermediates. If clips have different aspect ratios, the encoded image is padded. Audio, when present in every clip, is normalized to stereo 48 kHz during transcoding. Processing happens in a temporary directory; final output creation is exclusive so an existing file is never replaced. Source clips are never changed.
+<img src="docs/window.png" width="720" alt="The Media Assembly Tools window with a Steam recording loaded and Join with PCM audio selected.">
 
-This project contains its own orchestration and validation logic. FFmpeg and FFprobe are external dependencies that do the actual media decoding, encoding, probing, and muxing. No FFmpeg source code is included. See [LICENSE](LICENSE) for this repository's MIT license; FFmpeg has its own licenses and build options.
+- **No re-encoding needed.** The picture is copied exactly, so it takes seconds.
+- **Sound stays in sync**, even when it starts later than the picture, as Steam's often does.
+- **Works with DaVinci Resolve on Linux**, which can't read AAC sound: pick PCM audio.
+- **Converts too**, to ProRes 422 HQ, DNxHR HQ or H.264, including clips that don't match.
+- **Nothing is overwritten.** Recordings are only read, and an existing file is never replaced.
 
-## Requirements and installation
+[Watch a Steam Frame recording of Pistol Whip](https://www.youtube.com/watch?v=NvBpEKtrGqY) on YouTube.
 
-- Python 3.10 or newer
-- `ffmpeg` and `ffprobe` on `PATH`
-- An FFmpeg build with the encoder for the selected profile (`libx264`, `prores_ks`, or `dnxhd`)
+## Install
 
-Clone the repository and run `python assemble.py --help`. There are no Python runtime packages to install. Check available encoders with `ffmpeg -encoders`.
-
-## Usage
+You need Python 3.10 or newer, and [FFmpeg](https://ffmpeg.org/download.html) with `ffmpeg` and `ffprobe` on your `PATH`.
 
 ```bash
-# Explicit order wins over filenames; lossless remux if streams match.
+git clone https://github.com/BloodshedRomance/media-assembly-tools
+cd media-assembly-tools
+python -m pip install PySide6-Essentials   # only for the window
+python assemble_gui.py
+```
+
+On Arch Linux, install `pyside6` and `ffmpeg` with pacman instead of using pip.
+
+## Command line
+
+The command line needs no Python packages.
+
+```bash
+# A Steam recording. Give it the clip folder.
+python assemble.py pistol-whip.mp4 ~/FrameRecordings/clip_1079800_20261001_055712
+python assemble.py pistol-whip.mov ~/FrameRecordings/clip_1079800_20261001_055712 --profile pcm
+
+# Join in the order given. No re-encoding, so the clips must match.
 python assemble.py assembled.mov clip001.mp4 clip002.mp4
 
-# Natural order: clip2.mp4 before clip10.mp4.
+# Join a folder in natural order: clip2.mp4 before clip10.mp4.
 python assemble.py assembled.mp4 --input-dir ./chunks
 
-# Editing and delivery profiles.
+# Convert while joining.
 python assemble.py edit.mov --input-dir ./chunks --profile prores
 python assemble.py edit.mov clip002.mp4 clip001.mp4 --profile dnxhr
 python assemble.py delivery.mp4 --input-dir ./chunks --profile h264
 ```
 
-| Profile | Output | Behavior |
-|---|---|---|
-| `copy` (default) | MOV or MP4 | Checks video and audio stream properties, then joins without re-encoding. |
-| `h264` | MOV or MP4 | Encodes H.264 video and AAC audio. |
-| `prores` | MOV | Encodes ProRes 422 HQ video and PCM audio. |
-| `dnxhr` | MOV | Encodes DNxHR HQ video and PCM audio. |
+| Window | `--profile` | Output | What it does |
+|---|---|---|---|
+| Join as is | `copy` (default) | MOV or MP4 | Checks that the clips match, then joins without re-encoding |
+| Join with PCM audio | `pcm` | MOV | Same, but sound becomes PCM, for DaVinci Resolve on Linux |
+| ProRes 422 HQ | `prores` | MOV | ProRes video, PCM audio |
+| DNxHR HQ | `dnxhr` | MOV | DNxHR video, PCM audio |
+| H.264 | `h264` | MOV or MP4 | H.264 video, AAC audio |
 
-The first input determines output dimensions and frame rate for transcode profiles. DNxHR may reject unsupported dimensions or frame rates. The CLI prints selected order, each transcode step, and completion or a useful FFmpeg error tail.
+A folder can hold several recordings; they're joined in name order. If it has no recordings, its video files are used.
 
-## Example from the recording workflow
+## Finding your recordings
 
-The author used a media assembly workflow on Steam Frame recording material. A [related Steam Frame recording is on YouTube](https://www.youtube.com/watch?v=NvBpEKtrGqY). This video is a recording example, not a verified demonstration of this reconstructed script. No proprietary format compatibility is claimed.
+Steam keeps recordings in the folder set under Settings > Game Recording. Each saved clip is a folder like `clip_1079800_20261001_055712`: the game's app ID, the date and the time. Copy the whole folder to your computer and let the copy finish first. A recording with missing chunks is refused, so you don't get a video with a hole in it.
 
-## Validation
+## How it works
 
-Run the same checks as GitHub Actions:
+For a Steam recording, the chunks of each stream are put back together, then FFmpeg combines picture and sound using their original timestamps. Steam records at a variable frame rate and the files can claim 120 or 240 fps for a 60 fps recording, so converting uses the real average instead.
+
+For ordinary clips, `ffprobe` reads each one and FFmpeg's concat demuxer joins them. When converting, every clip is first encoded to the size and frame rate of the first clip, with padding if the shape differs, and audio becomes 48 kHz stereo. Work happens in a temporary folder next to the output, which needs room for the converted clips as well as the finished file. The result only gets its final name once it is complete and readable.
+
+FFmpeg does the decoding and encoding. It isn't included here and has its own license.
+
+## Tests
 
 ```bash
+python -m pip install ruff
 ruff check --select E4,E7,E9,F .
 python -m unittest discover -s tests -v
 ```
 
-Tests create short synthetic clips with FFmpeg. They cover natural ordering, copy concatenation, stream mismatch rejection, transcoding with different input dimensions and full decode of the result, ProRes and DNxHR output, invalid inputs, and output collision protection. CI installs FFmpeg and Ruff, and runs both commands on pushes and pull requests.
+The tests make short synthetic clips with FFmpeg and run the real joins, conversions, cancelling and window. GitHub Actions runs them on every push.
 
 ## Limitations
 
-- `copy` needs matching codec, dimensions, pixel format, frame rate, time base, audio parameters, and codec extra data. FFmpeg can still reject a container/codec combination.
-- The script maps only the first video and first audio stream. It omits subtitles and other streams.
-- Transcoding requires either audio in every clip or no audio in every clip. The first clip must have even dimensions.
-- It does not repair damaged files, verify proprietary recorder formats, or guarantee acceptance by a particular editing system.
-- Synthetic media tests exercise the pipeline, but no GPU, professional camera, or proprietary recording format has been validated here.
+- "Join as is" needs the same codec, size, pixel format, frame rate, time base and audio settings in every clip.
+- Only the first video and first audio track are kept. Subtitles, timecode and extra audio channels on other tracks are left out.
+- When converting, either every clip has audio or none does. The first clip needs an even width and height.
+- DNxHR may reject unusual sizes or frame rates.
+- It doesn't repair damaged files.
+- Tested with real 1080p Steam Frame recordings of one game and with synthetic clips, not with every camera or recorder.
+
+This project isn't affiliated with Valve. Steam and Steam Frame are trademarks of Valve Corporation.
+
+## License
+
+[MIT](LICENSE)
