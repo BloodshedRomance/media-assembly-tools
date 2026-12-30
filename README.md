@@ -18,7 +18,26 @@ Steam saves a recording as hundreds of three-second `.m4s` chunks, with picture 
 
 ## Install
 
-You need Python 3.10 or newer, and [FFmpeg](https://ffmpeg.org/download.html) with `ffmpeg` and `ffprobe` on your `PATH`.
+**1. Get the app** from the [latest release](https://github.com/BloodshedRomance/media-assembly-tools/releases/latest). Unpack it and open **Media Assembly Tools**.
+
+| Your computer | Download |
+|---|---|
+| Windows 10 or 11 | `MediaAssemblyTools-Windows.zip` |
+| Mac with an M-series chip | `MediaAssemblyTools-Mac-Apple-silicon.zip` |
+| Mac with an Intel chip | `MediaAssemblyTools-Mac-Intel.zip` |
+| Linux | `MediaAssemblyTools-Linux-x86_64.tar.gz` |
+
+The apps aren't signed, so Windows and macOS warn you the first time. On Windows, choose **More info**, then **Run anyway**. On a Mac, try to open it once, then go to System Settings > Privacy & Security and choose **Open Anyway**.
+
+**2. Install FFmpeg**, which does the video work and isn't included:
+
+- Windows: `winget install Gyan.FFmpeg`
+- Mac: `brew install ffmpeg`
+- Linux: install `ffmpeg` with your package manager
+
+### Run from source
+
+You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/BloodshedRomance/media-assembly-tools
@@ -27,11 +46,11 @@ python -m pip install PySide6-Essentials   # only for the window
 python assemble_gui.py
 ```
 
-On Arch Linux, install `pyside6` and `ffmpeg` with pacman instead of using pip.
+On Arch Linux, install `pyside6` with pacman instead of using pip.
 
 ## Command line
 
-The command line needs no Python packages.
+The command line needs no Python packages. The downloads include it too, as `assemble-media`.
 
 ```bash
 # A Steam recording. Give it the clip folder.

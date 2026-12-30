@@ -4,12 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "media-assembly-tools"
-version = "0.3.0"
 description = "Turn Steam Frame recordings or split video clips into one file, from a window or the command line"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
+
+dynamic = ["version"]
 
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.5"]
@@ -25,3 +26,6 @@ Homepage = "https://github.com/BloodshedRomance/media-assembly-tools"
 
 [tool.setuptools]
 py-modules = ["assemble", "assemble_gui"]
+
+[tool.setuptools.dynamic]
+version = { attr = "assemble.__version__" }
