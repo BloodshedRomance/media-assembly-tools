@@ -10,7 +10,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 MEDIA_EXTENSIONS = {".mp4", ".mov", ".mkv", ".mxf"}
 MOV_ONLY = {"pcm", "prores", "dnxhr"}

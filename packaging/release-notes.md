@@ -1,4 +1,8 @@
-Turn Steam Frame game recordings into one normal video file. This is the first release.
+Turn Steam Frame game recordings into one normal video file.
+
+**New in 0.3.1:** a clearer app icon that stays readable at small sizes. Nothing else has changed since 0.3.0.
+
+**What it does**
 
 - **Drop in a Steam recording folder** and get one MP4 or MOV. The picture isn't re-encoded, so it takes seconds, and the sound stays in sync
 - **PCM audio** for DaVinci Resolve on Linux, which can't read AAC
