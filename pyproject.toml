@@ -25,7 +25,7 @@ assemble-media-gui = "assemble_gui:main"
 Homepage = "https://github.com/BloodshedRomance/media-assembly-tools"
 
 [tool.setuptools]
-py-modules = ["assemble", "assemble_gui"]
+py-modules = ["assemble", "assemble_gui", "assemble_icon"]
 
 [tool.setuptools.dynamic]
 version = { attr = "assemble.__version__" }
