@@ -9,7 +9,7 @@ VERSION = re.search(r'__version__ = "([^"]+)"', (ROOT / "assemble.py").read_text
 ICON = str(ROOT / "packaging" / "icon.png")
 
 gui = Analysis([str(ROOT / "assemble_gui.py")], pathex=[str(ROOT)],
-               datas=[(ICON, "packaging"), (str(ROOT / "LICENSE"), ".")],
+               datas=[(str(ROOT / "LICENSE"), ".")],
                excludes=["tkinter", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtNetwork"])
 cli = Analysis([str(ROOT / "assemble.py")], pathex=[str(ROOT)], excludes=["tkinter", "PySide6"])
 gui_exe = EXE(PYZ(gui.pure), gui.scripts, exclude_binaries=True, name="MediaAssemblyTools",

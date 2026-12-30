@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """A window for assemble.py: turn Steam recordings or ordered clips into one file."""
+import base64
 import os
 import shutil
 import sys
@@ -7,7 +8,7 @@ from pathlib import Path
 
 try:
     from PySide6.QtCore import QObject, QSettings, Qt, QThread, QUrl, Signal
-    from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QShortcut
+    from PySide6.QtGui import QDesktopServices, QIcon, QKeySequence, QPixmap, QShortcut
     from PySide6.QtWidgets import (
         QAbstractItemView, QApplication, QButtonGroup, QFileDialog, QGroupBox, QHBoxLayout,
         QHeaderView, QLabel, QLineEdit, QMainWindow, QMessageBox, QProgressBar, QPushButton,
@@ -18,6 +19,7 @@ except ImportError:
 from assemble import (
     MEDIA_EXTENSIONS, MOV_ONLY, Cancelled, Job, assemble, display_name, duration, is_recording,
     media_in, natural_key, prepare_packaged_app, probe, signature, steady_rate)
+from assemble_icon import PNG
 
 APP = "Media Assembly Tools"
 PROFILES = (
@@ -530,6 +532,15 @@ class MainWindow(QMainWindow):
         event.accept()
 
 
+def app_icon() -> QIcon:
+    icon = QIcon()
+    for data in PNG.values():
+        pixmap = QPixmap()
+        pixmap.loadFromData(base64.b64decode(data), "PNG")
+        icon.addPixmap(pixmap)
+    return icon
+
+
 def main() -> int:
     if os.name != "nt" and sys.platform != "darwin" and not (
             os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
@@ -538,9 +549,7 @@ def main() -> int:
     prepare_packaged_app()
     app = QApplication(sys.argv)
     app.setApplicationName(APP)
-    icon = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "packaging" / "icon.png"
-    if icon.is_file():
-        app.setWindowIcon(QIcon(str(icon)))
+    app.setWindowIcon(app_icon())
     window = MainWindow()
     window.show()
     window.add_paths([Path(a) for a in app.arguments()[1:]])
