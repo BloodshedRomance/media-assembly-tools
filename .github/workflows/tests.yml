@@ -37,7 +37,7 @@ jobs:
           # An older release, so the app also runs on older distributions.
           - {os: ubuntu-22.04, name: MediaAssemblyTools-Linux-x86_64.tar.gz}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -46,9 +46,26 @@ jobs:
       - name: Install FFmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
-      - name: Install FFmpeg (Mac)
-        if: runner.os == 'macOS'
+      - name: Install FFmpeg (Apple silicon Mac)
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         run: brew install --quiet ffmpeg
+      # Homebrew has no ready-made packages for Intel Macs, and compiling takes over 40 minutes.
+      - name: Install FFmpeg (Intel Mac)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3.2.1
+        with:
+          environment-name: ffmpeg
+          create-args: -c conda-forge ffmpeg=*=gpl*
+          init-shell: none
+      - name: Make FFmpeg available (Intel Mac)
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          mkdir "$RUNNER_TEMP/ffmpeg"
+          for tool in ffmpeg ffprobe; do
+            ln -s "$HOME/micromamba/envs/ffmpeg/bin/$tool" "$RUNNER_TEMP/ffmpeg/$tool"
+          done
+          "$RUNNER_TEMP/ffmpeg/ffmpeg" -hide_banner -version | head -1
+          echo "$RUNNER_TEMP/ffmpeg" >> "$GITHUB_PATH"
       - name: Install FFmpeg and Qt's libraries (Linux)
         if: runner.os == 'Linux'
         run: >-

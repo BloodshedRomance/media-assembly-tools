@@ -32,7 +32,8 @@ The apps aren't signed, so Windows and macOS warn you the first time. On Windows
 **2. Install FFmpeg**, which does the video work and isn't included:
 
 - Windows: `winget install Gyan.FFmpeg`
-- Mac: `brew install ffmpeg`
+- Mac with an M-series chip: `brew install ffmpeg`
+- Mac with an Intel chip: `sudo port install ffmpeg`, using [MacPorts](https://www.macports.org/install.php). Homebrew can take over 40 minutes, because it no longer has ready-made packages for Intel Macs
 - Linux: install `ffmpeg` with your package manager
 
 ### Run from source
