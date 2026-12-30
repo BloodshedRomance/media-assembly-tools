@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A window for assemble.py: put clips in order and join them into one file."""
+"""A window for assemble.py: turn Steam recordings or ordered clips into one file."""
 import os
 import shutil
 import sys
@@ -16,16 +16,17 @@ except ImportError:
     sys.exit("The window needs PySide6. Install it with: python -m pip install PySide6-Essentials")
 
 from assemble import (
-    MEDIA_EXTENSIONS, Cancelled, Job, assemble, duration, natural_key, probe, signature)
+    MEDIA_EXTENSIONS, MOV_ONLY, Cancelled, Job, assemble, display_name, duration, is_recording,
+    media_in, natural_key, probe, signature, steady_rate)
 
 APP = "Media Assembly Tools"
 PROFILES = (
     ("copy", "Join as is", "Fast, no quality loss. The clips must match."),
+    ("pcm", "Join with PCM audio", "Same video, sound that DaVinci Resolve on Linux can read. MOV file."),
     ("prores", "ProRes 422 HQ", "For editing. Large MOV file."),
     ("dnxhr", "DNxHR HQ", "For editing, often used with Avid. Large MOV file."),
     ("h264", "H.264", "For sharing. Smaller file."),
 )
-MOV_ONLY = {"prores", "dnxhr"}
 
 
 def clock(seconds: float) -> str:
@@ -48,7 +49,7 @@ def describe(data: dict) -> tuple[str, str]:
     audio = next((s for s in data["streams"] if s.get("codec_type") == "audio"), None)
     parts = [str(video.get("codec_name", "?")).upper(),
              f"{video.get('width', '?')}×{video.get('height', '?')}",
-             frame_rate(video.get("r_frame_rate", ""))]
+             frame_rate(steady_rate(video))]
     sound = "None"
     if audio:
         channels = {1: "mono", 2: "stereo"}.get(audio.get("channels"),
@@ -147,7 +148,7 @@ class ClipList(QTreeWidget):
             painter = QPainter(self.viewport())
             painter.setPen(self.palette().placeholderText().color())
             painter.drawText(self.viewport().rect(), Qt.AlignmentFlag.AlignCenter,
-                             "Drop clips or a folder here")
+                             "Drop a Steam recording folder or video clips here")
 
 
 class MainWindow(QMainWindow):
@@ -212,7 +213,7 @@ class MainWindow(QMainWindow):
         self.bar = QProgressBar()
         self.bar.setRange(0, 1000)
         self.open_button = self.button("Show in folder", self.show_result)
-        self.start_button = self.button("&Join clips", self.start)
+        self.start_button = self.button("&Join", self.start)
         self.start_button.setDefault(True)
         self.cancel_button = self.button("Cancel", self.cancel)
         actions = QHBoxLayout()
@@ -253,8 +254,7 @@ class MainWindow(QMainWindow):
         files = []
         for path in paths:
             if path.is_dir():
-                files += sorted((p for p in path.iterdir() if p.is_file()
-                                 and p.suffix.lower() in MEDIA_EXTENSIONS), key=natural_key)
+                files += media_in(path)
             elif path.is_file():
                 files.append(path)
         present = set(self.clips())
@@ -267,7 +267,7 @@ class MainWindow(QMainWindow):
         if len(files) > 1:
             fresh.sort(key=natural_key)
         for path in fresh:
-            item = QTreeWidgetItem([path.name, "…", "Reading…", ""])
+            item = QTreeWidgetItem([display_name(path), "…", "Reading…", ""])
             item.setData(0, Qt.ItemDataRole.UserRole, path)
             item.setToolTip(0, str(path))
             item.setTextAlignment(1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -285,7 +285,7 @@ class MainWindow(QMainWindow):
                 self.probers.append(prober)
                 prober.start()
         elif paths and not files:
-            self.say("No MP4, MOV, MKV or MXF files found there.")
+            self.say("No Steam recordings or MP4, MOV, MKV or MXF files found there.")
         self.suggest_output()
         self.refresh()
 
@@ -303,7 +303,7 @@ class MainWindow(QMainWindow):
         self.add_paths([Path(n) for n in names])
 
     def pick_folder(self):
-        name = QFileDialog.getExistingDirectory(self, "Add every clip in a folder", self.folder())
+        name = QFileDialog.getExistingDirectory(self, "Add a Steam recording or a folder of clips", self.folder())
         if name:
             self.add_paths([Path(name)])
 
@@ -323,7 +323,7 @@ class MainWindow(QMainWindow):
 
     def sort_by_name(self):
         items = sorted((self.list.takeTopLevelItem(0) for _ in self.items()),
-                       key=lambda i: natural_key(i.data(0, Qt.ItemDataRole.UserRole)))
+                       key=lambda i: natural_key(Path(i.text(0))))
         self.list.addTopLevelItems(items)
         self.refresh()
 
@@ -352,12 +352,18 @@ class MainWindow(QMainWindow):
         clips = self.clips()
         if self.named_by_user or not clips:
             return
-        suffix = clips[0].suffix.lower()
+        steam = is_recording(clips[0])
+        suffix = ".mp4" if steam else clips[0].suffix.lower()
+        # Keep results out of Steam's own folders: save beside the clip folder instead.
+        folder = clips[0].parent
+        if steam and folder.name == "video":
+            folder = folder.parent.parent
+        name = display_name(clips[0]) if steam and len(clips) == 1 else "assembled"
         if self.profile() in MOV_ONLY or suffix not in {".mov", ".mp4"}:
             suffix = ".mov"
-        target, number = clips[0].parent / f"assembled{suffix}", 2
+        target, number = folder / f"{name}{suffix}", 2
         while target.exists():
-            target, number = clips[0].parent / f"assembled {number}{suffix}", number + 1
+            target, number = folder / f"{name} {number}{suffix}", number + 1
         self.output.setText(str(target))
 
     def pick_output(self):
@@ -384,14 +390,14 @@ class MainWindow(QMainWindow):
         if self.missing:
             return (f"{' and '.join(self.missing)} not found. "
                     "Install FFmpeg, then open this window again.")
-        if len(clips) < 2:
-            return "Add at least two clips."
+        if len(clips) < 2 and not (clips and is_recording(clips[0])):
+            return "Add a Steam recording, or at least two clips."
         bad = [p for p in clips if p in self.problems]
         if bad:
-            return f"{bad[0].name} can't be read as video. Remove it to continue."
+            return f"{display_name(bad[0])} can't be read. Remove it to continue. {self.problems[bad[0]]}"
         if any(self.info.get(p) is None for p in clips):
             return "Reading the clips…"
-        if self.profile() == "copy" and self.mismatched():
+        if self.profile() in ("copy", "pcm") and self.mismatched():
             return "These clips don't match, so they can't be joined as is. Pick another output."
         sound = {any(s.get("codec_type") == "audio" for s in self.info[p]["streams"])
                  for p in clips}
@@ -404,7 +410,7 @@ class MainWindow(QMainWindow):
         if target.suffix.lower() not in {".mov", ".mp4"}:
             return "The file name must end in .mov or .mp4."
         if self.profile() in MOV_ONLY and target.suffix.lower() != ".mov":
-            return "ProRes and DNxHR need a name ending in .mov."
+            return "This output needs a name ending in .mov."
         if not target.is_absolute() or not target.parent.is_dir():
             return "That folder doesn't exist."
         if target.exists():

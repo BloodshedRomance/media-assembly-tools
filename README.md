@@ -1,13 +1,20 @@
+![Media Assembly Tools: Steam Frame recordings, back in one piece](docs/banner.png)
+
 # Media Assembly Tools
 
-Join video clips that belong together into one MOV or MP4, in the right order, without touching the originals. Made for recordings that a camera or capture device split into several files.
+Turn Steam Frame game recordings into one normal video file you can edit or share.
 
-<img src="docs/window.png" width="720" alt="The Media Assembly Tools window with five clips in order. One is marked as different, and ProRes 422 HQ is selected as the output.">
+Steam saves a recording as hundreds of three-second `.m4s` chunks, with picture and sound in separate files. Drop the recording's folder on the window and get one MP4 or MOV, in sync, with the original picture untouched. It also joins ordinary video clips that a camera or recorder split up.
 
-- **Drag clips into order**, or drop a whole folder. `clip2` sorts before `clip10`.
-- **Join without re-encoding** when the clips match: fast, with no quality loss.
-- **Convert when they don't match**, to ProRes 422 HQ, DNxHR HQ or H.264. The window shows which clips are different.
-- **Nothing is overwritten.** Your clips are only read, and an existing file is never replaced.
+<img src="docs/window.png" width="720" alt="The Media Assembly Tools window with a Steam recording loaded and Join with PCM audio selected.">
+
+- **No re-encoding needed.** The picture is copied exactly, so it takes seconds.
+- **Sound stays in sync**, even when it starts later than the picture, as Steam's often does.
+- **Works with DaVinci Resolve on Linux**, which can't read AAC sound: pick PCM audio.
+- **Converts too**, to ProRes 422 HQ, DNxHR HQ or H.264, including clips that don't match.
+- **Nothing is overwritten.** Recordings are only read, and an existing file is never replaced.
+
+[Watch a Steam Frame recording of Pistol Whip](https://www.youtube.com/watch?v=NvBpEKtrGqY) on YouTube.
 
 ## Install
 
@@ -27,6 +34,10 @@ On Arch Linux, install `pyside6` and `ffmpeg` with pacman instead of using pip.
 The command line needs no Python packages.
 
 ```bash
+# A Steam recording. Give it the clip folder.
+python assemble.py pistol-whip.mp4 ~/FrameRecordings/clip_1079800_20261001_055712
+python assemble.py pistol-whip.mov ~/FrameRecordings/clip_1079800_20261001_055712 --profile pcm
+
 # Join in the order given. No re-encoding, so the clips must match.
 python assemble.py assembled.mov clip001.mp4 clip002.mp4
 
@@ -42,13 +53,22 @@ python assemble.py delivery.mp4 --input-dir ./chunks --profile h264
 | Window | `--profile` | Output | What it does |
 |---|---|---|---|
 | Join as is | `copy` (default) | MOV or MP4 | Checks that the clips match, then joins without re-encoding |
+| Join with PCM audio | `pcm` | MOV | Same, but sound becomes PCM, for DaVinci Resolve on Linux |
 | ProRes 422 HQ | `prores` | MOV | ProRes video, PCM audio |
 | DNxHR HQ | `dnxhr` | MOV | DNxHR video, PCM audio |
 | H.264 | `h264` | MOV or MP4 | H.264 video, AAC audio |
 
+A folder can hold several recordings; they're joined in name order. If it has no recordings, its video files are used.
+
+## Finding your recordings
+
+Steam keeps recordings in the folder set under Settings > Game Recording. Each saved clip is a folder like `clip_1079800_20261001_055712`: the game's app ID, the date and the time. Copy the whole folder to your computer and let the copy finish first. A recording with missing chunks is refused, so you don't get a video with a hole in it.
+
 ## How it works
 
-`ffprobe` reads each clip, and FFmpeg's concat demuxer joins them. When converting, every clip is first encoded to the size and frame rate of the first clip, with padding if the shape differs, and audio becomes 48 kHz stereo. Work happens in a temporary folder next to the output, which needs room for the converted clips as well as the finished file. The result only gets its final name once it is complete and readable.
+For a Steam recording, the chunks of each stream are put back together, then FFmpeg combines picture and sound using their original timestamps. Steam records at a variable frame rate and the files can claim 120 or 240 fps for a 60 fps recording, so converting uses the real average instead.
+
+For ordinary clips, `ffprobe` reads each one and FFmpeg's concat demuxer joins them. When converting, every clip is first encoded to the size and frame rate of the first clip, with padding if the shape differs, and audio becomes 48 kHz stereo. Work happens in a temporary folder next to the output, which needs room for the converted clips as well as the finished file. The result only gets its final name once it is complete and readable.
 
 FFmpeg does the decoding and encoding. It isn't included here and has its own license.
 
@@ -69,7 +89,9 @@ The tests make short synthetic clips with FFmpeg and run the real joins, convers
 - When converting, either every clip has audio or none does. The first clip needs an even width and height.
 - DNxHR may reject unusual sizes or frame rates.
 - It doesn't repair damaged files.
-- Tested with synthetic clips, not with every camera or recorder.
+- Tested with real 1080p Steam Frame recordings of one game and with synthetic clips, not with every camera or recorder.
+
+This project isn't affiliated with Valve. Steam and Steam Frame are trademarks of Valve Corporation.
 
 ## License
 
