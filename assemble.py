@@ -2,12 +2,42 @@
 """Assemble ordered media chunks with FFmpeg while preserving all inputs."""
 import argparse
 import json
+import os
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
 MEDIA_EXTENSIONS = {".mp4", ".mov", ".mkv", ".mxf"}
+# Keeps FFmpeg from flashing a console window when the GUI runs on Windows.
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+class Cancelled(Exception):
+    """The caller asked for the job to stop."""
+
+
+class Job:
+    """Reports progress and lets another thread stop the work."""
+
+    def __init__(self, on_progress=None):
+        self._on_progress = on_progress
+        self._process = None
+        self.cancelled = False
+
+    def progress(self, label: str, fraction: float) -> None:
+        if self._on_progress:
+            self._on_progress(label, min(max(fraction, 0.0), 1.0))
+
+    def check(self) -> None:
+        if self.cancelled:
+            raise Cancelled("Cancelled")
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        process = self._process
+        if process and process.poll() is None:
+            process.terminate()
 
 
 def natural_key(path: Path):
@@ -21,7 +51,7 @@ def probe(path: Path) -> dict:
          "-show_entries",
          "stream=codec_type,codec_name,width,height,pix_fmt,time_base,r_frame_rate,sample_rate,channels,extradata_hash:format=duration",
          "-show_data_hash", "sha256", "-of", "json", str(path)],
-        capture_output=True, text=True)
+        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
     if result.returncode:
         raise ValueError(f"ffprobe failed for {path}: {result.stderr.strip()}")
     data = json.loads(result.stdout)
@@ -37,12 +67,56 @@ def signature(data: dict) -> list[tuple]:
             for stream in data["streams"] if stream.get("codec_type") in ("video", "audio")]
 
 
-def run(command: list[str], label: str) -> None:
+def duration(data: dict) -> float:
+    try:
+        return float(data["format"]["duration"])
+    except (KeyError, TypeError, ValueError):
+        return 0.0
+
+
+def run(command: list[str], label: str, job: Job, seconds: float = 0,
+        start: float = 0, share: float = 1) -> None:
+    """Run FFmpeg, reporting progress as `share` of the whole job from `start`."""
     print(label, flush=True)
-    result = subprocess.run(command, capture_output=True, text=True)
-    if result.returncode:
-        tail = "\n".join(result.stderr.strip().splitlines()[-12:])
-        raise RuntimeError(f"{label} failed (exit {result.returncode}):\n{tail}")
+    job.check()
+    job.progress(label, start)
+    # Errors go to a file so a full pipe can never stall FFmpeg.
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as errors:
+        with subprocess.Popen(command[:1] + ["-progress", "pipe:1", "-nostats"] + command[1:],
+                              stdout=subprocess.PIPE, stderr=errors, text=True,
+                              creationflags=NO_WINDOW) as process:
+            job._process = process
+            if job.cancelled:
+                process.terminate()
+            for line in process.stdout:
+                key, _, value = line.strip().partition("=")
+                if key == "out_time_us" and value.isdigit() and seconds > 0:
+                    done = min(int(value) / 1_000_000 / seconds, 1)
+                    job.progress(label, start + share * done)
+        job._process = None
+        job.check()
+        if process.returncode:
+            errors.seek(0)
+            tail = "\n".join(errors.read().strip().splitlines()[-12:])
+            raise RuntimeError(f"{label} failed (exit {process.returncode}):\n{tail}")
+
+
+def publish(staged: Path, output: Path) -> None:
+    """Move the finished file into place without ever replacing an existing one."""
+    try:
+        output.hardlink_to(staged)  # exclusive: fails if the output exists
+        return
+    except FileExistsError:
+        raise
+    except (OSError, NotImplementedError):
+        pass  # exFAT, FAT32 and many network shares have no hard links
+    with output.open("xb"):  # exclusive: claims the name, so replacing it below is safe
+        pass
+    try:
+        os.replace(staged, output)
+    except BaseException:
+        output.unlink(missing_ok=True)
+        raise
 
 
 def manifest_line(path: Path) -> str:
@@ -53,7 +127,8 @@ def manifest_line(path: Path) -> str:
 
 
 def transcode_clip(source: Path, target: Path, profile: str, audio: bool,
-                   width: int, height: int, frame_rate: str, index: int, count: int):
+                   width: int, height: int, frame_rate: str, index: int, count: int,
+                   job: Job, seconds: float, start: float, share: float):
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-n",
                "-i", str(source), "-map", "0:v:0"]
     if audio:
@@ -73,10 +148,12 @@ def transcode_clip(source: Path, target: Path, profile: str, audio: bool,
     if audio:
         command += ["-ar", "48000", "-ac", "2"]
     command += [str(target)]
-    run(command, f"Transcoding clip {index}/{count}: {source.name}")
+    run(command, f"Converting clip {index}/{count}: {source.name}",
+        job, seconds, start, share)
 
 
-def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
+def assemble(clips: list[Path], output: Path, profile: str = "copy", job: Job | None = None) -> None:
+    job = job or Job()
     output = output.resolve()
     if output.suffix.lower() not in {".mov", ".mp4"}:
         raise ValueError("Output must end in .mov or .mp4")
@@ -94,7 +171,12 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
     for clip in clips:
         if not clip.is_file():
             raise ValueError(f"Clip does not exist: {clip}")
-    metadata = [probe(clip) for clip in clips]
+    metadata = []
+    for clip in clips:
+        job.check()
+        metadata.append(probe(clip))
+    lengths = [duration(data) for data in metadata]
+    total = sum(lengths)
     if profile == "copy":
         expected = signature(metadata[0])
         for clip, data in zip(clips[1:], metadata[1:]):
@@ -114,12 +196,17 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
     with tempfile.TemporaryDirectory(prefix=".assemble-", dir=output.parent) as directory:
         temp = Path(directory)
         sources = clips
+        encoding = 0.0 if profile == "copy" else 0.9  # the rest is the final join
+        done = 0.0
         if profile != "copy":
             sources = []
             for index, clip in enumerate(clips, start=1):
                 intermediate = temp / f"clip-{index:04}.mov"
                 transcode_clip(clip, intermediate, profile, audio_layout[0],
-                               width, height, frame_rate, index, len(clips))
+                               width, height, frame_rate, index, len(clips), job,
+                               lengths[index - 1], encoding * done / (total or 1),
+                               encoding * lengths[index - 1] / (total or 1))
+                done += lengths[index - 1]
                 sources.append(intermediate)
         manifest = temp / "clips.ffconcat"
         manifest.write_text("ffconcat version 1.0\n" +
@@ -129,12 +216,13 @@ def assemble(clips: list[Path], output: Path, profile: str = "copy") -> None:
              "-f", "concat", "-safe", "0", "-i", str(manifest),
              "-map", "0:v:0", * (["-map", "0:a:0"] if any(
                  s.get("codec_type") == "audio" for s in metadata[0]["streams"]) else []),
-             "-c", "copy", str(staged)], "Concatenating clips")
+             "-c", "copy", str(staged)], "Joining clips", job, total, encoding, 1 - encoding)
         probe(staged)
-        if output.exists():
-            raise FileExistsError(f"Output appeared during processing: {output}")
-        # Link creation is exclusive. A pre-existing output is never replaced.
-        output.hardlink_to(staged)
+        job.check()
+        try:
+            publish(staged, output)
+        except FileExistsError:
+            raise FileExistsError(f"Output appeared during processing: {output}") from None
     print(f"Created: {output}", flush=True)
 
 
