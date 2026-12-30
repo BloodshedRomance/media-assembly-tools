@@ -23,9 +23,9 @@ Steam saves a recording as hundreds of three-second `.m4s` chunks, with picture 
 | Your computer | Download |
 |---|---|
 | Windows 10 or 11 | `MediaAssemblyTools-Windows.zip` |
-| Mac with an M-series chip | `MediaAssemblyTools-Mac-Apple-silicon.zip` |
-| Mac with an Intel chip | `MediaAssemblyTools-Mac-Intel.zip` |
-| Linux | `MediaAssemblyTools-Linux-x86_64.tar.gz` |
+| Mac with an M-series chip, macOS 15 or newer | `MediaAssemblyTools-Mac-Apple-silicon.zip` |
+| Mac with an Intel chip, macOS 15 or newer | `MediaAssemblyTools-Mac-Intel.zip` |
+| Linux from 2022 or newer (glibc 2.35) | `MediaAssemblyTools-Linux-x86_64.tar.gz` |
 
 The apps aren't signed, so Windows and macOS warn you the first time. On Windows, choose **More info**, then **Run anyway**. On a Mac, try to open it once, then go to System Settings > Privacy & Security and choose **Open Anyway**.
 

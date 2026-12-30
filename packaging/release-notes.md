@@ -8,9 +8,9 @@ Turn Steam Frame game recordings into one normal video file. This is the first r
 | Your computer | Download |
 |---|---|
 | Windows 10 or 11 | `MediaAssemblyTools-Windows.zip` |
-| Mac with an M-series chip | `MediaAssemblyTools-Mac-Apple-silicon.zip` |
-| Mac with an Intel chip | `MediaAssemblyTools-Mac-Intel.zip` |
-| Linux | `MediaAssemblyTools-Linux-x86_64.tar.gz` |
+| Mac with an M-series chip, macOS 15 or newer | `MediaAssemblyTools-Mac-Apple-silicon.zip` |
+| Mac with an Intel chip, macOS 15 or newer | `MediaAssemblyTools-Mac-Intel.zip` |
+| Linux from 2022 or newer (glibc 2.35) | `MediaAssemblyTools-Linux-x86_64.tar.gz` |
 
 **You also need FFmpeg.** Read the [install steps](https://github.com/BloodshedRomance/media-assembly-tools#install) first. The apps aren't signed, so Windows and macOS will warn you the first time.
 

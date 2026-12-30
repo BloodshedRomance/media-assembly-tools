@@ -32,7 +32,7 @@ jobs:
       matrix:
         include:
           - {os: windows-latest, name: MediaAssemblyTools-Windows.zip}
-          - {os: macos-26, name: MediaAssemblyTools-Mac-Apple-silicon.zip}
+          - {os: macos-15, name: MediaAssemblyTools-Mac-Apple-silicon.zip}
           - {os: macos-15-intel, name: MediaAssemblyTools-Mac-Intel.zip}
           # An older release, so the app also runs on older distributions.
           - {os: ubuntu-22.04, name: MediaAssemblyTools-Linux-x86_64.tar.gz}
